@@ -12,5 +12,8 @@ env/
 # Jupyter
 .ipynb_checkpoints/
 
+# Runtime-generated user data (saved style profile)
+data/style_profile.json
+
 # macOS
 .DS_Store

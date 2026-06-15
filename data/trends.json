@@ -1,0 +1,14 @@
+{
+  "_description": "Mock 'currently trending' feed simulating recently-popular tags aggregated from a public fashion platform. The get_trends tool cross-references these tags with the live listings dataset. Replace with a real API/scrape later if desired.",
+  "updated": "2026-06-01",
+  "source": "aggregated depop/poshmark tag activity (mock)",
+  "trending_tags": [
+    {"tag": "y2k", "rank": 1},
+    {"tag": "vintage", "rank": 2},
+    {"tag": "grunge", "rank": 3},
+    {"tag": "cottagecore", "rank": 4},
+    {"tag": "streetwear", "rank": 5},
+    {"tag": "earth tones", "rank": 6},
+    {"tag": "90s", "rank": 7}
+  ]
+}
