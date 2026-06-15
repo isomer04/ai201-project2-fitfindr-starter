@@ -6,15 +6,21 @@ the files each time.
 
 import json
 import os
+from functools import lru_cache
 from typing import Optional
 
 # Resolve the path to the data directory relative to this file
 _DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
 
 
+@lru_cache(maxsize=1)
 def load_listings() -> list[dict]:
     """
     Load all mock listings from the dataset.
+
+    The result is cached after the first call, so repeated calls during a
+    single agent run (and across runs in the same process) do not re-read or
+    re-parse the JSON file. Pass `cache_clear()` if you ever need to reload.
 
     Returns:
         A list of listing dictionaries. Each listing has the following fields:
@@ -70,6 +76,26 @@ def get_empty_wardrobe() -> dict:
     """
     schema = load_wardrobe_schema()
     return schema["empty_wardrobe"]
+
+
+def load_trends() -> dict:
+    """
+    Load the mock "currently trending" feed used by the get_trends tool.
+
+    This simulates recently-popular tags aggregated from a public fashion
+    platform. If the file is missing or can't be parsed, returns an empty dict
+    rather than raising — get_trends handles the empty case gracefully.
+
+    Returns:
+        A dict with (at least) a 'trending_tags' list of {tag, rank} entries,
+        or {} if the feed is unavailable.
+    """
+    path = os.path.join(_DATA_DIR, "trends.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
 
 
 # --- Quick sanity check ---
