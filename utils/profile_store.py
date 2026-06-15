@@ -64,7 +64,13 @@ def load_profile() -> dict:
             profile["wardrobe"] = wardrobe
         prefs = data.get("preferences")
         if isinstance(prefs, dict):
-            profile["preferences"].update(prefs)
+            if isinstance(prefs.get("default_size"), str):
+                profile["preferences"]["default_size"] = prefs["default_size"]
+            budget = prefs.get("max_budget")
+            if isinstance(budget, (int, float)) and not isinstance(budget, bool):
+                profile["preferences"]["max_budget"] = budget
+            if isinstance(prefs.get("favorite_styles"), list):
+                profile["preferences"]["favorite_styles"] = prefs["favorite_styles"]
     return profile
 
 

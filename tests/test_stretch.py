@@ -8,7 +8,7 @@ import pytest
 
 from agent import _search_with_retry
 from tools import compare_price, get_trends, _size_tokens
-from utils import profile_store
+from utils import data_loader, profile_store
 from utils.data_loader import load_listings
 
 
@@ -53,6 +53,15 @@ def test_compare_price_never_raises_on_any_listing():
         assert set(result) == {
             "verdict", "message", "median", "n_comparables", "item_price",
         }
+
+
+def test_compare_price_unknown_when_price_invalid():
+    # A missing/non-numeric price must not crash the arithmetic or $-formatting —
+    # it returns a graceful "unknown" verdict (honoring the never-raises contract).
+    item = {"id": "x", "category": "tops", "style_tags": ["vintage"], "price": None}
+    result = compare_price(item)
+    assert result["verdict"] == "unknown"
+    assert result["median"] is None
 
 
 # ── _search_with_retry (offline, no LLM) ─────────────────────────────────────
@@ -122,6 +131,15 @@ def test_get_trends_handles_size_with_no_inventory():
     assert all(e["available_examples"] == [] for e in result["trends"])
 
 
+def test_load_trends_returns_empty_on_unreadable_feed(tmp_path, monkeypatch):
+    # Regression: a feed file that exists but isn't valid UTF-8 used to raise
+    # UnicodeDecodeError (not caught). Any read/parse failure must yield {} so
+    # get_trends can degrade gracefully instead of crashing.
+    monkeypatch.setattr(data_loader, "_DATA_DIR", str(tmp_path))
+    (tmp_path / "trends.json").write_bytes(b"\xff\xfe\x00not utf-8")
+    assert data_loader.load_trends() == {}
+
+
 # ── profile_store (offline, uses a temp file) ───────────────────────────────
 
 @pytest.fixture
@@ -157,6 +175,19 @@ def test_profile_load_corrupt_file_returns_default(temp_profile):
     temp_profile.write_text("{ this is not valid json", encoding="utf-8")
     profile = profile_store.load_profile()   # must not raise
     assert profile["wardrobe"]["items"] == []
+
+
+def test_profile_rejects_malformed_preference_types(temp_profile):
+    # A hand-edited file with the wrong types (max_budget as a string, size as a
+    # number) must not crash app.py's f"${max_budget:g}" formatting — load_profile
+    # drops the bad values and keeps the safe defaults.
+    temp_profile.write_text(
+        '{"preferences": {"max_budget": "40", "default_size": 123}}',
+        encoding="utf-8",
+    )
+    profile = profile_store.load_profile()       # must not raise
+    assert profile["preferences"]["max_budget"] is None      # string rejected
+    assert profile["preferences"]["default_size"] is None    # non-string rejected
 
 
 def test_profile_clear_removes_file(temp_profile):

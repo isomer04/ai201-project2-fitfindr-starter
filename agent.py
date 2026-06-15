@@ -65,7 +65,7 @@ def _parse_query(query: str) -> dict:
     text = query
 
     size = None
-    size_match = re.search(r"\bsize\s+([A-Za-z0-9/]+)\b", text, re.IGNORECASE)
+    size_match = re.search(r"\bsize\s+([A-Za-z0-9/.-]+)\b", text, re.IGNORECASE)
     if size_match:
         size = size_match.group(1)
         text = text[: size_match.start()] + text[size_match.end():]

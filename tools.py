@@ -303,6 +303,18 @@ def compare_price(item: dict, listings: list[dict] | None = None) -> dict:
     category = item.get("category")
     tags = set(item.get("style_tags", []))
 
+    # The rest of this function does arithmetic and $-formatting on item_price,
+    # so bail out cleanly (honoring the "never raises" contract) if it's missing
+    # or non-numeric rather than blowing up on `item_price / median`.
+    if not isinstance(item_price, (int, float)):
+        return {
+            "verdict": "unknown",
+            "message": "This item has no valid price to compare.",
+            "median": None,
+            "n_comparables": 0,
+            "item_price": item_price,
+        }
+
     same_category = [
         other for other in listings
         if other.get("id") != item_id and other.get("category") == category

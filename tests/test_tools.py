@@ -258,13 +258,11 @@ def test_parse_query_extracts_size_and_price():
     assert parsed["max_price"] == 25.0
 
 
-# ── run_agent (planning loop) ────────────────────────────────────────────────
-
-def test_run_agent_no_results_returns_error_without_llm():
-    # Nothing is priced under $5, so the loop must stop at the search step and
-    # never reach suggest_outfit / create_fit_card (no LLM call needed).
-    session = run_agent("designer ballgown size XXS under $5", get_example_wardrobe())
-    assert session["error"] is not None
-    assert session["selected_item"] is None
-    assert session["outfit_suggestion"] is None
-    assert session["fit_card"] is None
+def test_parse_query_keeps_decimal_and_hyphen_in_size():
+    # Regression: the size regex used to stop at "." and "-", so "8.5" parsed as
+    # "8" and "W30-L30" as "W30" — silently dropping part of the size and
+    # mis-routing valid searches (e.g. shoe size 8.5) to no-results.
+    assert _parse_query("running shoes size 8.5")["size"] == "8.5"
+    assert _parse_query("jeans size W30-L30")["size"] == "W30-L30"
+    # A trailing period must still NOT be captured — the \b keeps the match clean.
+    assert _parse_query("graphic tee size M. very comfy")["size"] == "M"

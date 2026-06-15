@@ -136,7 +136,7 @@ A single `session` dict is created at the start of `run_agent()` and carried thr
 | `search_listings` | No listings match (after price/size filtering and word-token scoring) | Returns `[]`. The loop **first retries** via `_search_with_retry`, progressively dropping the size then the price filter; if a looser search hits, it proceeds and records what was relaxed in `session["notice"]`. Only if **every** loosened attempt is still empty does the loop set `session["error"]` (naming the applied filters, omitting the clause when none were set) and stop — `suggest_outfit`/`create_fit_card` are not called. |
 | `compare_price` *(stretch)* | No comparable listings exist (e.g. the only item in its category) | Returns `{"verdict": "unknown", "message": "Not enough comparable listings to judge this price.", "median": None, ...}` instead of dividing by an empty set. Never raises; the loop continues and the UI shows the "unknown" message. |
 | `get_trends` *(stretch)* | Trends feed (`data/trends.json`) missing/empty, or no inventory in the requested size | Missing/empty feed → `{"trends": [], "message": "Trend data is unavailable right now."}` (`load_trends` returns `{}` rather than raising). Size with no inventory → still lists trending tags with empty `available_examples` and a "nothing in stock in that size" note. Never raises. |
-| `profile_store` *(stretch)* | Profile file missing/corrupt; save fails (disk/permissions) | `load_profile()` catches `FileNotFoundError`/`JSONDecodeError`/`OSError` and returns a shape-normalized default profile. A failed `save_profile` is caught in the Gradio save handler and reported as a non-fatal status message, so the rest of the app keeps working. |
+| `profile_store` *(stretch)* | Profile file missing/corrupt; save fails (disk/permissions) | `load_profile()` catches `FileNotFoundError`/`JSONDecodeError`/`OSError` and returns a shape-normalized default profile, overlaying only correctly-typed preference fields (a hand-edited `max_budget` of `"40"` is dropped rather than crashing `app.py`'s `f"${max_budget:g}"` formatting). A failed `save_profile` is caught in the Gradio save handler and reported as a non-fatal status message, so the rest of the app keeps working. |
 | `suggest_outfit` | Wardrobe is empty, or the Groq call raises an LLM-class error **or returns an empty completion** | If `wardrobe["items"]` is empty, the prompt asks for general styling advice instead of wardrobe-specific pairings. If the Groq API call raises a `ValueError`, `GroqError`, `APIError`, or `APIConnectionError` **or comes back with only whitespace**, the function returns a templated suggestion built from the item's `category`/`style_tags` so the loop can still proceed (a successful-but-empty response is treated as a failure, never surfaced as a blank panel). **Programmer errors (`KeyError`, `TypeError`, etc.) are intentionally NOT caught** — they propagate so bugs surface to the developer instead of being silently hidden behind the fallback string. Failures are logged via `logger.warning`. |
 | `create_fit_card` | `outfit` is empty/whitespace, or the Groq call raises an LLM-class error **or returns an empty completion** | If `outfit` is empty, returns `"Can't generate a fit card: no outfit suggestion was provided."` without calling the LLM. If the Groq call raises any of the same LLM-class exceptions **or comes back with only whitespace**, returns a templated caption built from the item's title/price/platform plus the outfit text verbatim. Programmer errors propagate as above. |
 
@@ -190,6 +190,22 @@ All 22 tests passed at the end of Round 2.
 
 ---
 
+## Recent Improvements (Round 3)
+
+A second code review surfaced five more issues. Each was verified against the current code, fixed minimally, and locked in with a regression test where applicable:
+
+| # | Issue | Fix |
+|---|---|---|
+| 1 | The query parser's size regex (`agent.py`) used `[A-Za-z0-9/]`, which stops at `.` and `-` — so `"size 8.5"` parsed as `"8"` and `"size W30-L30"` as `"W30"`, silently dropping valid sizes and mis-routing real searches (the dataset has `US 8.5` and `W30 L30` items) to no-results | Added `.` and `-` to the character class (`[A-Za-z0-9/.-]`); the trailing `\b` still prevents capturing a trailing period. New test: `test_parse_query_keeps_decimal_and_hyphen_in_size` |
+| 2 | `test_run_agent_no_results_returns_error_without_llm` was defined twice in `test_tools.py` (the second silently shadowed the first) | Removed the duplicate definition |
+| 3 | `compare_price` did arithmetic and `$`-formatting on `item.get("price")` with no guard, so a missing/non-numeric price would raise — breaking its documented "never raises" contract | Added an early `isinstance` guard returning a `"unknown"` verdict. New test: `test_compare_price_unknown_when_price_invalid` |
+| 4 | `load_trends` caught only `FileNotFoundError`/`JSONDecodeError`, so a permission error or a non-UTF-8 file would crash instead of degrading | Broadened to `except (OSError, ValueError)` (a clean superset covering permission/IO and decode/parse errors). New test: `test_load_trends_returns_empty_on_unreadable_feed` |
+| 5 | `load_profile` did a blanket `preferences.update(prefs)` with no type checks, so a hand-edited `max_budget` of `"40"` (string) would crash `app.py`'s `f"${max_budget:g}"` formatting | Overlay only known preference fields, each gated on its expected type. New test: `test_profile_rejects_malformed_preference_types` |
+
+All **42 tests pass** at the end of Round 3 (`tests/test_tools.py` 23 + `tests/test_stretch.py` 19).
+
+---
+
 ## Stretch Features
 
 Four optional features were built on top of the required three-tool agent. Each was specced in `planning.md` *before* implementation, and each new **data** tool is deterministic (no LLM call) so it's fully unit-tested offline in `tests/test_stretch.py`.
@@ -210,7 +226,7 @@ A tool that surfaces currently-popular styles in the user's size. **Design decis
 
 `utils/profile_store.py` persists a user's wardrobe + style preferences to `data/style_profile.json` (a single local profile — the app is a single-user local demo, so no per-user auth; the file is git-ignored as user data). The Gradio UI gains a **"My saved profile"** wardrobe option and a **"💾 Save as my profile"** button; saved size/budget preferences then seed future queries so a returning user doesn't have to restate them. Corrupt or missing files fall back to a default profile rather than crashing.
 
-All **38 tests pass** (`pytest tests/`) — 22 original + 16 stretch (`tests/test_stretch.py`), all runnable offline (no API key needed).
+All **42 tests pass** (`pytest tests/`) — 23 in `tests/test_tools.py` + 19 in `tests/test_stretch.py`, all runnable offline (no API key needed).
 
 ---
 
@@ -233,8 +249,8 @@ ai201-project2-fitfindr-starter/
 ├── tools.py             # search_listings, suggest_outfit, create_fit_card,
 │                        #   compare_price, get_trends
 ├── tests/
-│   ├── test_tools.py    # tests for the 3 core tools + loop + failure modes (22)
-│   └── test_stretch.py  # tests for compare_price, retry, get_trends, profiles (16)
+│   ├── test_tools.py    # tests for the 3 core tools + loop + failure modes (23)
+│   └── test_stretch.py  # tests for compare_price, retry, get_trends, profiles (19)
 ├── data/
 │   ├── listings.json
 │   ├── wardrobe_schema.json
